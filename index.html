@@ -1,0 +1,842 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Field Estimator — Tree & Property Services</title>
+  <meta name="description" content="Estimate tree work and property services. Manage rate cards, compute totals, and optionally use AI to pre-fill estimates." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    html, body { height: 100%; }
+    .number-input::-webkit-outer-spin-button,
+    .number-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .number-input { -moz-appearance: textfield; }
+    @media print {
+      #controls, #aiPanel, #ratePanel, #historyPanel, #settingsPanel { display: none !important; }
+      .no-print { display:none !important; }
+      .print-block { display:block !important; }
+    }
+  </style>
+</head>
+<body class="min-h-full bg-slate-50 text-slate-900">
+  <header class="bg-white border-b sticky top-0 z-40">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+      <h1 class="text-2xl font-semibold">Field Estimator</h1>
+      <div class="flex gap-2">
+        <button id="btnNew" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white">New Estimate</button>
+        <button id="btnSave" class="px-3 py-1.5 rounded-xl bg-slate-200">Save</button>
+        <button id="btnPrint" class="px-3 py-1.5 rounded-xl bg-slate-200">Print</button>
+        <button id="btnExport" class="px-3 py-1.5 rounded-xl bg-slate-200">Export CSV</button>
+        <button id="btnSettings" class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white">Settings</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 pb-16">
+    <!-- Controls / Tabs -->
+    <div id="controls" class="mt-4 flex flex-wrap items-center gap-2">
+      <button id="tabEstimate" class="tab-btn px-3 py-1.5 rounded-lg bg-indigo-600 text-white">Estimate</button>
+      <button id="tabRates" class="tab-btn px-3 py-1.5 rounded-lg bg-slate-200">Rate Cards</button>
+      <button id="tabHistory" class="tab-btn px-3 py-1.5 rounded-lg bg-slate-200">History</button>
+      <button id="tabAI" class="tab-btn px-3 py-1.5 rounded-lg bg-slate-200">AI Assist</button>
+    </div>
+
+    <!-- Estimate Panel -->
+    <section id="estimatePanel" class="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div class="lg:col-span-2 bg-white rounded-2xl shadow p-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium">Project name</label>
+            <input id="projectName" class="w-full border rounded-lg px-3 py-2" placeholder="e.g., Lakeside Townhomes — East lot" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium">Address</label>
+            <input id="projectAddress" class="w-full border rounded-lg px-3 py-2" placeholder="Street, City, ST" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium">Global margin %</label>
+            <input id="globalMargin" type="number" step="0.01" class="number-input w-full border rounded-lg px-3 py-2" placeholder="0.30 for 30%" />
+          </div>
+          <div class="flex items-end gap-2">
+            <button id="btnAddItem" class="mt-6 px-3 py-2 rounded-lg bg-slate-900 text-white">Add Section</button>
+            <button id="btnSample" class="mt-6 px-3 py-2 rounded-lg bg-slate-200">Load Sample</button>
+          </div>
+        </div>
+
+        <div id="itemsContainer" class="mt-4 space-y-4"></div>
+      </div>
+
+      <aside class="bg-white rounded-2xl shadow p-4">
+        <h3 class="text-lg font-semibold mb-2">Totals</h3>
+        <dl class="space-y-1 text-sm">
+          <div class="flex justify-between"><dt>Labor total</dt><dd id="sumLabor">$0.00</dd></div>
+          <div class="flex justify-between"><dt>Equipment total</dt><dd id="sumEquip">$0.00</dd></div>
+          <div class="flex justify-between"><dt>Materials</dt><dd id="sumMaterials">$0.00</dd></div>
+          <div class="flex justify-between"><dt>Permits</dt><dd id="sumPermits">$0.00</dd></div>
+          <div class="flex justify-between"><dt>Travel/Dump</dt><dd id="sumTravel">$0.00</dd></div>
+          <div class="flex justify-between"><dt>Other</dt><dd id="sumOther">$0.00</dd></div>
+          <div class="border-t my-2"></div>
+          <div class="flex justify-between font-medium"><dt>Subtotal</dt><dd id="sumSubtotal">$0.00</dd></div>
+          <div class="flex justify-between"><dt>Margin</dt><dd id="sumMargin">—</dd></div>
+          <div class="flex justify-between text-lg font-semibold"><dt>Suggested sell price</dt><dd id="sumSell">$0.00</dd></div>
+          <div class="flex justify-between"><dt>Profit</dt><dd id="sumProfit">$0.00</dd></div>
+        </dl>
+      </aside>
+    </section>
+
+    <!-- Rate Cards -->
+    <section id="ratePanel" class="hidden mt-8 bg-white rounded-2xl shadow p-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-semibold">Rate Cards</h3>
+        <div class="flex gap-2">
+          <button id="btnExportRates" class="px-3 py-1.5 rounded-lg bg-slate-200">Export</button>
+          <label class="px-3 py-1.5 rounded-lg bg-slate-200 cursor-pointer">
+            Import <input id="importRates" type="file" accept="application/json" class="hidden">
+          </label>
+          <button id="btnResetRates" class="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-700">Reset defaults</button>
+        </div>
+      </div>
+      <p class="text-sm text-slate-600 mb-4">Edit pricing, default margins, and rates per service type. These are saved to your browser.</p>
+      <div id="ratesTable" class="overflow-x-auto"></div>
+      <button id="btnAddRate" class="mt-3 px-3 py-2 rounded-lg bg-slate-900 text-white">Add Service Type</button>
+    </section>
+
+    <!-- History -->
+    <section id="historyPanel" class="hidden mt-8 bg-white rounded-2xl shadow p-4">
+      <h3 class="text-lg font-semibold mb-2">Saved Estimates</h3>
+      <div id="historyList" class="divide-y"></div>
+    </section>
+
+    <!-- AI Assist -->
+    <section id="aiPanel" class="hidden mt-8 bg-white rounded-2xl shadow p-4">
+      <div class="flex items-start gap-4">
+        <div class="grow">
+          <h3 class="text-lg font-semibold mb-2">Describe the job</h3>
+          <textarea id="aiPrompt" class="w-full border rounded-lg p-3 h-32" placeholder="Example: 12 oak trees along back fence; remove 3 dead trees, canopy lift remaining to 12’; chip brush; haul off. Limited truck access; may need skid steer."></textarea>
+          <div class="mt-3 flex gap-2">
+            <button id="btnAI" class="px-3 py-2 rounded-lg bg-indigo-600 text-white">AI Suggest</button>
+            <button id="btnAIClear" class="px-3 py-2 rounded-lg bg-slate-200">Clear</button>
+          </div>
+          <p class="text-xs text-slate-500 mt-2">AI is optional. Provide your own API key in Settings. Never share your key publicly.</p>
+        </div>
+        <div class="w-80">
+          <h4 class="text-sm font-medium">AI Output</h4>
+          <pre id="aiOut" class="mt-1 bg-slate-900 text-white p-3 rounded-lg text-xs overflow-auto h-48"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section id="settingsPanel" class="hidden mt-8 bg-white rounded-2xl shadow p-4">
+      <h3 class="text-lg font-semibold mb-2">Settings</h3>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-sm font-medium">OpenAI API Key (stored locally)</label>
+          <input id="apiKey" class="w-full border rounded-lg px-3 py-2" placeholder="sk-..." />
+          <p class="text-xs text-slate-500 mt-1">Your key is stored in this browser only (localStorage). For teams, consider a simple proxy or server to keep keys hidden.</p>
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Model</label>
+          <input id="modelName" class="w-full border rounded-lg px-3 py-2" value="gpt-4o-mini" />
+        </div>
+      </div>
+      <div class="mt-3">
+        <button id="btnSaveSettings" class="px-3 py-2 rounded-lg bg-slate-900 text-white">Save Settings</button>
+      </div>
+    </section>
+
+    <!-- Print view -->
+    <section id="printView" class="hidden print-block mt-8">
+      <h2 class="text-xl font-semibold">Estimate</h2>
+      <div id="printContent" class="mt-2 text-sm"></div>
+    </section>
+  </main>
+
+  <template id="itemTemplate">
+    <div class="item bg-slate-50 rounded-xl border p-3">
+      <div class="flex items-center justify-between">
+        <h4 class="font-medium">Section <span class="itemIndex"></span></h4>
+        <div class="flex gap-2">
+          <button class="btnDuplicate px-2 py-1 rounded bg-slate-200 text-sm">Duplicate</button>
+          <button class="btnRemove px-2 py-1 rounded bg-rose-100 text-rose-700 text-sm">Remove</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-2">
+        <div>
+          <label class="block text-sm font-medium">Service type</label>
+          <select class="serviceType w-full border rounded-lg px-3 py-2"></select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Service goal</label>
+          <input class="serviceGoal w-full border rounded-lg px-3 py-2" placeholder="e.g., canopy to 12’, remove dead, haul off" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Margin % (optional)</label>
+          <input class="margin number-input w-full border rounded-lg px-3 py-2" type="number" step="0.01" placeholder="Leave blank to use global" />
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium">Non‑skilled crew (count)</label>
+          <input class="nonSkCount number-input w-full border rounded-lg px-3 py-2" type="number" step="1" min="0" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Skilled crew (count)</label>
+          <input class="skCount number-input w-full border rounded-lg px-3 py-2" type="number" step="1" min="0" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Labor hours</label>
+          <input class="laborHours number-input w-full border rounded-lg px-3 py-2" type="number" step="0.25" min="0" />
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium">Crew checks ($ flat)</label>
+          <input class="crewChecks number-input w-full border rounded-lg px-3 py-2" type="number" step="0.01" min="0" />
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium">Equipment type</label>
+          <input class="equipType w-full border rounded-lg px-3 py-2" placeholder="e.g., 60’ boom lift" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Equipment days</label>
+          <input class="equipDays number-input w-full border rounded-lg px-3 py-2" type="number" step="0.25" min="0" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Equipment $/day</label>
+          <input class="equipRate number-input w-full border rounded-lg px-3 py-2" type="number" step="0.01" min="0" />
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium">Materials cost</label>
+          <input class="materials number-input w-full border rounded-lg px-3 py-2" type="number" step="0.01" min="0" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Permits cost</label>
+          <input class="permits number-input w-full border rounded-lg px-3 py-2" type="number" step="0.01" min="0" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Travel/Dump fees</label>
+          <input class="travel number-input w-full border rounded-lg px-3 py-2" type="number" step="0.01" min="0" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Other costs</label>
+          <input class="other number-input w-full border rounded-lg px-3 py-2" type="number" step="0.01" min="0" />
+        </div>
+
+        <div class="md:col-span-3 grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2">
+          <div class="px-3 py-2 rounded bg-white border"><div class="text-xs text-slate-500">Labor total</div><div class="itemLabor font-medium">$0.00</div></div>
+          <div class="px-3 py-2 rounded bg-white border"><div class="text-xs text-slate-500">Equipment total</div><div class="itemEquip font-medium">$0.00</div></div>
+          <div class="px-3 py-2 rounded bg-white border"><div class="text-xs text-slate-500">Subtotal</div><div class="itemSubtotal font-medium">$0.00</div></div>
+          <div class="px-3 py-2 rounded bg-white border"><div class="text-xs text-slate-500">Sell price</div><div class="itemSell font-medium">$0.00</div></div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <script>
+    // ---------- Utilities ----------
+    const $ = (sel, root=document) => root.querySelector(sel);
+    const $$ = (sel, root=document) => Array.from(root.querySelectorAll(sel));
+    const money = n => isFinite(n) ? n.toLocaleString(undefined, {style:'currency', currency:'USD'}) : '$0.00';
+    const pct = n => (isFinite(n) ? (n*100).toFixed(1)+'%' : '—');
+
+    function load(key, fallback) {
+      try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; }
+    }
+    function save(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+
+    function sanitizeNumber(v) {
+      const n = parseFloat(v);
+      return isNaN(n) ? 0 : n;
+    }
+
+    // ---------- Default Data ----------
+    const DEFAULT_RATES = [
+      {serviceType:'Tree removal', nonSkRate:18, skRate:28, equipDayRate:300, defaultMargin:0.30},
+      {serviceType:'Canopy lift',  nonSkRate:18, skRate:28, equipDayRate:250, defaultMargin:0.30},
+      {serviceType:'Cutbacks',     nonSkRate:18, skRate:28, equipDayRate:0,   defaultMargin:0.30},
+      {serviceType:'Brush removal',nonSkRate:18, skRate:28, equipDayRate:0,   defaultMargin:0.30},
+      {serviceType:'Debris removal',nonSkRate:18, skRate:28, equipDayRate:0,  defaultMargin:0.30},
+      {serviceType:'Stump grinding',nonSkRate:18, skRate:30, equipDayRate:0,  defaultMargin:0.30},
+      {serviceType:'Mowing',       nonSkRate:18, skRate:28, equipDayRate:0,   defaultMargin:0.25},
+      {serviceType:'Hedging',      nonSkRate:18, skRate:28, equipDayRate:0,   defaultMargin:0.30},
+      {serviceType:'Storm cleanup',nonSkRate:22, skRate:32, equipDayRate:450, defaultMargin:0.35},
+      {serviceType:'Other',        nonSkRate:18, skRate:28, equipDayRate:0,   defaultMargin:0.30}
+    ];
+
+    // ---------- App State ----------
+    let rateCards = load('estimator_ratecards', DEFAULT_RATES);
+    let estimates = load('estimator_history', []);
+    let activeEstimate = load('estimator_active', {
+      id: crypto.randomUUID(),
+      when: new Date().toISOString(),
+      projectName: '',
+      address: '',
+      globalMargin: 0.30,
+      items: [] // each has fields used in UI
+    });
+
+    // ---------- Rendering Items ----------
+    function optionsServiceTypes() {
+      return rateCards.map(r => `<option value="${r.serviceType}">${r.serviceType}</option>`).join('');
+    }
+
+    function addItem(itemData={}) {
+      const t = $('#itemTemplate').content.cloneNode(true);
+      const node = t.querySelector('.item');
+      $('#itemsContainer').appendChild(node);
+      const idx = $$('#itemsContainer .item').indexOf?.(node) ?? ($$('#itemsContainer .item').length - 1);
+      node.dataset.index = idx;
+
+      // hook controls
+      const sel = {
+        serviceType: $('.serviceType', node),
+        serviceGoal: $('.serviceGoal', node),
+        margin: $('.margin', node),
+        nonSkCount: $('.nonSkCount', node),
+        skCount: $('.skCount', node),
+        laborHours: $('.laborHours', node),
+        crewChecks: $('.crewChecks', node),
+        equipType: $('.equipType', node),
+        equipDays: $('.equipDays', node),
+        equipRate: $('.equipRate', node),
+        materials: $('.materials', node),
+        permits: $('.permits', node),
+        travel: $('.travel', node),
+        other: $('.other', node),
+        outLabor: $('.itemLabor', node),
+        outEquip: $('.itemEquip', node),
+        outSubtotal: $('.itemSubtotal', node),
+        outSell: $('.itemSell', node),
+        btnRemove: $('.btnRemove', node),
+        btnDuplicate: $('.btnDuplicate', node),
+        titleIdx: $('.itemIndex', node)
+      };
+      sel.serviceType.innerHTML = optionsServiceTypes();
+
+      function loadFrom(data) {
+        sel.serviceType.value = data.serviceType ?? rateCards[0]?.serviceType ?? 'Other';
+        sel.serviceGoal.value = data.serviceGoal ?? '';
+        sel.margin.value = data.margin ?? '';
+        sel.nonSkCount.value = data.nonSkCount ?? 0;
+        sel.skCount.value = data.skCount ?? 0;
+        sel.laborHours.value = data.laborHours ?? 0;
+        sel.crewChecks.value = data.crewChecks ?? 0;
+        sel.equipType.value = data.equipType ?? '';
+        sel.equipDays.value = data.equipDays ?? 0;
+        sel.equipRate.value = data.equipRate ?? '';
+        sel.materials.value = data.materials ?? 0;
+        sel.permits.value = data.permits ?? 0;
+        sel.travel.value = data.travel ?? 0;
+        sel.other.value = data.other ?? 0;
+      }
+
+      function readTo() {
+        return {
+          serviceType: sel.serviceType.value,
+          serviceGoal: sel.serviceGoal.value,
+          margin: sel.margin.value === '' ? null : sanitizeNumber(sel.margin.value),
+          nonSkCount: sanitizeNumber(sel.nonSkCount.value),
+          skCount: sanitizeNumber(sel.skCount.value),
+          laborHours: sanitizeNumber(sel.laborHours.value),
+          crewChecks: sanitizeNumber(sel.crewChecks.value),
+          equipType: sel.equipType.value,
+          equipDays: sanitizeNumber(sel.equipDays.value),
+          equipRate: sel.equipRate.value === '' ? null : sanitizeNumber(sel.equipRate.value),
+          materials: sanitizeNumber(sel.materials.value),
+          permits: sanitizeNumber(sel.permits.value),
+          travel: sanitizeNumber(sel.travel.value),
+          other: sanitizeNumber(sel.other.value),
+        };
+      }
+
+      function onChange() {
+        // update activeEstimate
+        const i = parseInt(node.dataset.index);
+        activeEstimate.items[i] = readTo();
+        compute();
+        persist();
+      }
+
+      // attach listeners
+      $$('.number-input, input, select', node).forEach(el => el.addEventListener('input', onChange));
+      sel.btnRemove.addEventListener('click', () => {
+        const i = parseInt(node.dataset.index);
+        activeEstimate.items.splice(i, 1);
+        node.remove();
+        reindexItems();
+        compute();
+        persist();
+      });
+      sel.btnDuplicate.addEventListener('click', () => {
+        const data = readTo();
+        activeEstimate.items.splice(parseInt(node.dataset.index)+1, 0, data);
+        renderAllItems();
+        compute();
+        persist();
+      });
+
+      // initial load
+      loadFrom(itemData);
+      sel.titleIdx.textContent = ($$('#itemsContainer .item').indexOf?.(node) ?? 0) + 1;
+      onChange();
+    }
+
+    function reindexItems() {
+      $$('#itemsContainer .item').forEach((n, i) => {
+        n.dataset.index = i;
+        $('.itemIndex', n).textContent = i+1;
+      });
+    }
+
+    function renderAllItems() {
+      $('#itemsContainer').innerHTML = '';
+      (activeEstimate.items ?? []).forEach(item => addItem(item));
+    }
+
+    // ---------- Calculations ----------
+    function getRates(serviceType) {
+      return rateCards.find(r => r.serviceType === serviceType) || DEFAULT_RATES[DEFAULT_RATES.length-1];
+    }
+
+    function calcItem(item, globalMargin) {
+      const rates = getRates(item.serviceType);
+      const nonSkRate = rates.nonSkRate;
+      const skRate = rates.skRate;
+      const equipDayRate = item.equipRate ?? rates.equipDayRate ?? 0;
+
+      const laborBase = (item.nonSkCount*nonSkRate + item.skCount*skRate) * item.laborHours;
+      const labor = laborBase + item.crewChecks;
+      const equip = item.equipDays * equipDayRate;
+      const subtotal = labor + equip + item.materials + item.permits + item.travel + item.other;
+
+      const margin = (item.margin ?? (globalMargin ?? rates.defaultMargin ?? 0));
+      const sell = margin > 0 && margin < 0.99 ? subtotal / (1 - margin) : subtotal;
+      const profit = sell - subtotal;
+
+      return { labor, equip, subtotal, sell, profit, margin, nonSkRate, skRate, equipDayRate };
+    }
+
+    function compute() {
+      // update header fields
+      activeEstimate.projectName = $('#projectName').value;
+      activeEstimate.address = $('#projectAddress').value;
+      activeEstimate.globalMargin = sanitizeNumber($('#globalMargin').value);
+
+      // per-item
+      let total = { labor:0, equip:0, materials:0, permits:0, travel:0, other:0, subtotal:0, sell:0, profit:0 };
+      $$('#itemsContainer .item').forEach((node, i) => {
+        const item = activeEstimate.items[i];
+        const res = calcItem(item, activeEstimate.globalMargin);
+
+        $('.itemLabor', node).textContent = money(res.labor);
+        $('.itemEquip', node).textContent = money(res.equip);
+        $('.itemSubtotal', node).textContent = money(res.subtotal);
+        $('.itemSell', node).textContent = money(res.sell);
+
+        total.labor += res.labor;
+        total.equip += res.equip;
+        total.materials += item.materials;
+        total.permits += item.permits;
+        total.travel += item.travel;
+        total.other += item.other;
+        total.subtotal += res.subtotal;
+        total.sell += res.sell;
+        total.profit += res.profit;
+      });
+
+      $('#sumLabor').textContent = money(total.labor);
+      $('#sumEquip').textContent = money(total.equip);
+      $('#sumMaterials').textContent = money(total.materials);
+      $('#sumPermits').textContent = money(total.permits);
+      $('#sumTravel').textContent = money(total.travel);
+      $('#sumOther').textContent = money(total.other);
+      $('#sumSubtotal').textContent = money(total.subtotal);
+      const marginEff = (total.sell>0) ? (total.sell - total.subtotal)/total.sell : activeEstimate.globalMargin;
+      $('#sumMargin').textContent = isFinite(marginEff) ? pct(marginEff) : '—';
+      $('#sumSell').textContent = money(total.sell);
+      $('#sumProfit').textContent = money(total.profit);
+
+      // print view
+      const lines = activeEstimate.items.map((it, idx) => {
+        const x = calcItem(it, activeEstimate.globalMargin);
+        return `
+          <tr>
+            <td class="border px-2 py-1">${idx+1}</td>
+            <td class="border px-2 py-1">${it.serviceType}</td>
+            <td class="border px-2 py-1">${it.serviceGoal||''}</td>
+            <td class="border px-2 py-1 text-right">${money(x.labor)}</td>
+            <td class="border px-2 py-1 text-right">${money(x.equip)}</td>
+            <td class="border px-2 py-1 text-right">${money(x.subtotal)}</td>
+            <td class="border px-2 py-1 text-right">${pct(x.margin)}</td>
+            <td class="border px-2 py-1 text-right">${money(x.sell)}</td>
+          </tr>`;
+      }).join('');
+
+      $('#printContent').innerHTML = `
+        <div><strong>Project:</strong> ${activeEstimate.projectName||''}</div>
+        <div><strong>Address:</strong> ${activeEstimate.address||''}</div>
+        <div class="mt-2">
+          <table class="w-full border-collapse text-xs">
+            <thead><tr>
+              <th class="border px-2 py-1">#</th>
+              <th class="border px-2 py-1">Service</th>
+              <th class="border px-2 py-1">Goal</th>
+              <th class="border px-2 py-1">Labor</th>
+              <th class="border px-2 py-1">Equip</th>
+              <th class="border px-2 py-1">Subtotal</th>
+              <th class="border px-2 py-1">Margin</th>
+              <th class="border px-2 py-1">Sell</th>
+            </tr></thead>
+            <tbody>${lines}</tbody>
+          </table>
+        </div>
+        <div class="mt-2 text-sm">
+          <div><strong>Grand Subtotal:</strong> ${$('#sumSubtotal').textContent}</div>
+          <div><strong>Sell Price:</strong> ${$('#sumSell').textContent}</div>
+          <div><strong>Profit:</strong> ${$('#sumProfit').textContent}</div>
+        </div>
+      `;
+    }
+
+    function persist() {
+      save('estimator_active', activeEstimate);
+    }
+
+    // ---------- Rate Cards UI ----------
+    function renderRates() {
+      const rows = rateCards.map((r, i) => `
+        <tr>
+          <td class="border px-2"><input data-i="${i}" data-k="serviceType" class="w-full border rounded px-2 py-1" value="${r.serviceType}"></td>
+          <td class="border px-2"><input data-i="${i}" data-k="nonSkRate" type="number" step="0.01" class="w-full border rounded px-2 py-1" value="${r.nonSkRate}"></td>
+          <td class="border px-2"><input data-i="${i}" data-k="skRate" type="number" step="0.01" class="w-full border rounded px-2 py-1" value="${r.skRate}"></td>
+          <td class="border px-2"><input data-i="${i}" data-k="equipDayRate" type="number" step="0.01" class="w-full border rounded px-2 py-1" value="${r.equipDayRate}"></td>
+          <td class="border px-2"><input data-i="${i}" data-k="defaultMargin" type="number" step="0.01" class="w-full border rounded px-2 py-1" value="${r.defaultMargin}"></td>
+          <td class="border px-2 text-right"><button data-i="${i}" class="btnDelRate px-2 py-1 rounded bg-rose-100 text-rose-700">Remove</button></td>
+        </tr>
+      `).join('');
+      $('#ratesTable').innerHTML = `
+        <table class="w-full border-collapse text-sm">
+          <thead>
+            <tr class="bg-slate-50">
+              <th class="border px-2 py-1 text-left">Service type</th>
+              <th class="border px-2 py-1">Non‑skilled $/hr</th>
+              <th class="border px-2 py-1">Skilled $/hr</th>
+              <th class="border px-2 py-1">Equip $/day</th>
+              <th class="border px-2 py-1">Default margin %</th>
+              <th class="border px-2 py-1"></th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+      // wire edits
+      $$('#ratesTable input').forEach(inp => {
+        inp.addEventListener('input', () => {
+          const i = parseInt(inp.dataset.i), k = inp.dataset.k;
+          let v = inp.value;
+          if (['nonSkRate','skRate','equipDayRate','defaultMargin'].includes(k)) v = sanitizeNumber(v);
+          rateCards[i][k] = v;
+          save('estimator_ratecards', rateCards);
+          renderAllItems(); // update dropdown labels if needed
+          compute();
+        });
+      });
+      $$('#ratesTable .btnDelRate').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const i = parseInt(btn.dataset.i);
+          rateCards.splice(i,1);
+          save('estimator_ratecards', rateCards);
+          renderRates();
+          renderAllItems();
+          compute();
+        });
+      });
+    }
+
+    // ---------- History ----------
+    function renderHistory() {
+      const list = estimates.map((e,i) => `
+        <div class="py-2 flex items-center justify-between">
+          <div>
+            <div class="font-medium">${e.projectName || 'Untitled'}</div>
+            <div class="text-xs text-slate-500">${new Date(e.when).toLocaleString()} • ${e.items.length} sections • ${money(e.items.reduce((s,it)=>s+calcItem(it,e.globalMargin).sell,0))}</div>
+          </div>
+          <div class="flex gap-2">
+            <button data-i="${i}" class="btnLoad px-2 py-1 rounded bg-slate-200 text-sm">Load</button>
+            <button data-i="${i}" class="btnDelete px-2 py-1 rounded bg-rose-100 text-rose-700 text-sm">Delete</button>
+          </div>
+        </div>
+      `).join('');
+      $('#historyList').innerHTML = list || '<div class="text-sm text-slate-500">No saved estimates yet.</div>';
+
+      $$('#historyList .btnLoad').forEach(btn => btn.addEventListener('click', () => {
+        const i = parseInt(btn.dataset.i);
+        activeEstimate = estimates[i];
+        persist();
+        $('#projectName').value = activeEstimate.projectName;
+        $('#projectAddress').value = activeEstimate.address;
+        $('#globalMargin').value = activeEstimate.globalMargin;
+        renderAllItems();
+        compute();
+        selectTab('estimate');
+      }));
+      $$('#historyList .btnDelete').forEach(btn => btn.addEventListener('click', () => {
+        const i = parseInt(btn.dataset.i);
+        estimates.splice(i,1);
+        save('estimator_history', estimates);
+        renderHistory();
+      }));
+    }
+
+    // ---------- Tabs ----------
+    function selectTab(key) {
+      const tabs = { estimate:'estimatePanel', rates:'ratePanel', history:'historyPanel', ai:'aiPanel' };
+      Object.entries(tabs).forEach(([k,id]) => {
+        document.getElementById(id).classList.toggle('hidden', k!==key);
+      });
+      $$('#controls .tab-btn').forEach(btn => btn.classList.replace('bg-indigo-600','bg-slate-200'));
+      const mapBtn = {estimate:'tabEstimate', rates:'tabRates', history:'tabHistory', ai:'tabAI'};
+      document.getElementById(mapBtn[key]).classList.replace('bg-slate-200','bg-indigo-600');
+      document.getElementById(mapBtn[key]).classList.add('text-white');
+    }
+
+    // ---------- Export CSV ----------
+    function exportCSV() {
+      const rows = [
+        ['Project name','Address','Global margin','Section','Service type','Service goal',
+         'NonSk count','Sk count','Labor hours','Crew checks','Equip type','Equip days','Equip $/day',
+         'Materials','Permits','Travel','Other','Labor total','Equip total','Subtotal','Sell','Profit']
+      ];
+      activeEstimate.items.forEach((it, idx) => {
+        const x = calcItem(it, activeEstimate.globalMargin);
+        rows.push([
+          activeEstimate.projectName, activeEstimate.address, activeEstimate.globalMargin, idx+1,
+          it.serviceType, it.serviceGoal, it.nonSkCount, it.skCount, it.laborHours, it.crewChecks,
+          it.equipType, it.equipDays, (it.equipRate ?? getRates(it.serviceType).equipDayRate),
+          it.materials, it.permits, it.travel, it.other,
+          x.labor, x.equip, x.subtotal, x.sell, x.profit
+        ]);
+      });
+      const csv = rows.map(r => r.map(v => (typeof v === 'string' ? `"${v.replaceAll('"','""')}"` : v)).join(',')).join('\n');
+      const blob = new Blob([csv], {type:'text/csv'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = (activeEstimate.projectName || 'estimate') + '.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // ---------- AI Assist ----------
+    async function aiSuggest() {
+      const key = $('#apiKey').value || load('apiKey', '');
+      const model = $('#modelName').value || 'gpt-4o-mini';
+      if (!key) { alert('Please add your OpenAI API key in Settings.'); return; }
+
+      const prompt = $('#aiPrompt').value.trim();
+      if (!prompt) { alert('Describe the job first.'); return; }
+
+      const schema = {
+        "type":"object",
+        "properties":{
+          "items":{
+            "type":"array",
+            "items":{
+              "type":"object",
+              "properties":{
+                "serviceType":{"type":"string"},
+                "serviceGoal":{"type":"string"},
+                "nonSkCount":{"type":"number"},
+                "skCount":{"type":"number"},
+                "laborHours":{"type":"number"},
+                "crewChecks":{"type":"number"},
+                "equipType":{"type":"string"},
+                "equipDays":{"type":"number"},
+                "equipRate":{"type":"number"},
+                "materials":{"type":"number"},
+                "permits":{"type":"number"},
+                "travel":{"type":"number"},
+                "other":{"type":"number"},
+                "margin":{"type":"number"}
+              },
+              "required":["serviceType","nonSkCount","skCount","laborHours"]
+            }
+          }
+        },
+        "required":["items"]
+      };
+
+      const sys = `You are an estimator for tree and property services.
+Use the provided rate cards and assumptions.
+Return ONLY JSON that matches this schema: ${JSON.stringify(schema)}.
+Choose reasonable crew sizes, hours, equipment days, and costs from the user's description.
+Prefer existing serviceType names from this list: ${rateCards.map(r=>r.serviceType).join(', ')}.
+If equipment is implied, set equipDays and either equipRate or leave null to use default from rate card.
+Set margin if appropriate, else omit to use global default.`;
+
+      try {
+        $('#aiOut').textContent = 'Thinking...';
+        const res = await fetch('https://api.openai.com/v1/chat/completions', {
+          method:'POST',
+          headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+          body: JSON.stringify({
+            model,
+            temperature: 0.2,
+            messages: [
+              {role:'system', content: sys},
+              {role:'user', content: `Rate cards:\n${JSON.stringify(rateCards)}\n\nJob description:\n${prompt}`}
+            ]
+          })
+        });
+        const data = await res.json();
+        const content = data.choices?.[0]?.message?.content || '';
+        $('#aiOut').textContent = content;
+
+        // attempt to parse JSON from response
+        let jsonText = content.trim();
+        // if wrapped in ```json ... ```
+        if (jsonText.startsWith('```')) {
+          jsonText = jsonText.replace(/^```json/,'').replace(/^```/,'').replace(/```$/,'').trim();
+          jsonText = jsonText.replace(/```/g,'');
+        }
+        let parsed = null;
+        try { parsed = JSON.parse(jsonText); } catch(e) {
+          // naive repair: find first { ... } block
+          const m = jsonText.match(/\{[\s\S]*\}/);
+          if (m) { parsed = JSON.parse(m[0]); }
+        }
+        if (parsed && Array.isArray(parsed.items)) {
+          // merge into current estimate
+          activeEstimate.items = parsed.items.map(it => ({
+            serviceType: it.serviceType || rateCards[0]?.serviceType || 'Other',
+            serviceGoal: it.serviceGoal || '',
+            nonSkCount: +it.nonSkCount || 0,
+            skCount: +it.skCount || 0,
+            laborHours: +it.laborHours || 0,
+            crewChecks: +it.crewChecks || 0,
+            equipType: it.equipType || '',
+            equipDays: +it.equipDays || 0,
+            equipRate: (it.equipRate===null || it.equipRate===undefined || isNaN(+it.equipRate)) ? null : +it.equipRate,
+            materials: +it.materials || 0,
+            permits: +it.permits || 0,
+            travel: +it.travel || 0,
+            other: +it.other || 0,
+            margin: (it.margin===null || it.margin===undefined || isNaN(+it.margin)) ? null : +it.margin
+          }));
+          renderAllItems();
+          compute();
+          persist();
+        }
+      } catch (e) {
+        $('#aiOut').textContent = 'Error: ' + e.message;
+      }
+    }
+
+    // ---------- Settings ----------
+    function loadSettings() {
+      $('#apiKey').value = load('apiKey','');
+      $('#modelName').value = load('modelName','gpt-4o-mini');
+    }
+    function saveSettings() {
+      save('apiKey', $('#apiKey').value.trim());
+      save('modelName', $('#modelName').value.trim());
+      alert('Saved.');
+    }
+
+    // ---------- Boot ----------
+    function boot() {
+      // header fields
+      $('#projectName').value = activeEstimate.projectName || '';
+      $('#projectAddress').value = activeEstimate.address || '';
+      $('#globalMargin').value = (activeEstimate.globalMargin ?? 0.30);
+      renderAllItems();
+      compute();
+
+      // listeners
+      $('#projectName').addEventListener('input', ()=>{ activeEstimate.projectName = $('#projectName').value; persist(); });
+      $('#projectAddress').addEventListener('input', ()=>{ activeEstimate.address = $('#projectAddress').value; persist(); });
+      $('#globalMargin').addEventListener('input', ()=>{ activeEstimate.globalMargin = sanitizeNumber($('#globalMargin').value); compute(); persist(); });
+
+      $('#btnAddItem').addEventListener('click', ()=> addItem({}));
+      $('#btnPrint').addEventListener('click', ()=> window.print());
+      $('#btnExport').addEventListener('click', exportCSV);
+      $('#btnSave').addEventListener('click', ()=> {
+        const copy = JSON.parse(JSON.stringify(activeEstimate));
+        copy.id = crypto.randomUUID();
+        copy.when = new Date().toISOString();
+        estimates.unshift(copy);
+        save('estimator_history', estimates);
+        alert('Saved to History.');
+        renderHistory();
+      });
+      $('#btnNew').addEventListener('click', ()=> {
+        activeEstimate = { id: crypto.randomUUID(), when: new Date().toISOString(), projectName:'', address:'', globalMargin:0.30, items:[] };
+        persist();
+        renderAllItems();
+        $('#projectName').value=''; $('#projectAddress').value=''; $('#globalMargin').value='0.30';
+        compute();
+      });
+      $('#btnSettings').addEventListener('click', ()=> selectTab('ai') || (document.getElementById('settingsPanel').classList.toggle('hidden')));
+      $('#tabEstimate').addEventListener('click', ()=> selectTab('estimate'));
+      $('#tabRates').addEventListener('click', ()=> { renderRates(); selectTab('rates'); });
+      $('#tabHistory').addEventListener('click', ()=> { renderHistory(); selectTab('history'); });
+      $('#tabAI').addEventListener('click', ()=> { loadSettings(); selectTab('ai'); });
+
+      $('#btnSample').addEventListener('click', ()=> {
+        activeEstimate.projectName = 'Lakeside Townhomes — East lot';
+        activeEstimate.address = '110 Hemlock St, Inverness, FL';
+        activeEstimate.globalMargin = 0.30;
+        activeEstimate.items = [
+          {serviceType:'Tree removal', serviceGoal:'Remove 3 dead pines; haul off', nonSkCount:2, skCount:2, laborHours:6, crewChecks:0, equipType:'60’ lift', equipDays:1, equipRate:null, materials:0, permits:0, travel:120, other:0, margin:null},
+          {serviceType:'Canopy lift', serviceGoal:'Lift 9 oaks to 12’ along fence', nonSkCount:2, skCount:1, laborHours:5, crewChecks:0, equipType:'', equipDays:0, equipRate:null, materials:0, permits:0, travel:0, other:0, margin:null}
+        ];
+        renderAllItems();
+        compute();
+        persist();
+      });
+
+      // rates
+      renderRates();
+      $('#btnAddRate').addEventListener('click', ()=> {
+        rateCards.push({serviceType:'New service', nonSkRate:18, skRate:28, equipDayRate:0, defaultMargin:0.30});
+        save('estimator_ratecards', rateCards);
+        renderRates();
+      });
+      $('#btnResetRates').addEventListener('click', ()=> {
+        if (!confirm('Reset rate cards to defaults?')) return;
+        rateCards = JSON.parse(JSON.stringify(DEFAULT_RATES));
+        save('estimator_ratecards', rateCards);
+        renderRates(); renderAllItems(); compute();
+      });
+      $('#btnExportRates').addEventListener('click', ()=> {
+        const blob = new Blob([JSON.stringify(rateCards, null, 2)], {type:'application/json'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = 'rate-cards.json'; a.click(); URL.revokeObjectURL(url);
+      });
+      $('#importRates').addEventListener('change', async (e)=> {
+        const f = e.target.files[0]; if (!f) return;
+        const text = await f.text();
+        try {
+          const json = JSON.parse(text);
+          if (!Array.isArray(json)) throw new Error('Invalid file');
+          rateCards = json;
+          save('estimator_ratecards', rateCards);
+          renderRates(); renderAllItems(); compute();
+        } catch (err) {
+          alert('Failed to import JSON: ' + err.message);
+        }
+      });
+
+      // AI
+      $('#btnAI').addEventListener('click', aiSuggest);
+      $('#btnAIClear').addEventListener('click', ()=> { $('#aiPrompt').value=''; $('#aiOut').textContent=''; });
+      $('#btnSaveSettings').addEventListener('click', ()=> { saveSettings(); });
+
+      // ensure at least one item exists
+      if ((activeEstimate.items ?? []).length === 0) addItem({});
+    }
+
+    document.addEventListener('DOMContentLoaded', boot);
+  </script>
+</body>
+</html>
